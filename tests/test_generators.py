@@ -110,8 +110,8 @@ def test_python_sdk_sends_requests(tmp_path, monkeypatch):
     assert body["variables"] == {"id": "p_1", "name": "X"}
 
 
-@pytest.mark.asyncio
-async def test_async_python_sdk_sends_requests(tmp_path, monkeypatch):
+def test_async_python_sdk_sends_requests(tmp_path, monkeypatch):
+    import asyncio
     import httpx
 
     endpoints, auth, _ = ReverseEngineeringEngine().analyze_har(str(CAPTURES[2]))
@@ -124,22 +124,26 @@ async def test_async_python_sdk_sends_requests(tmp_path, monkeypatch):
         return httpx.Response(200, json={"ok": True})
 
     monkeypatch.setenv("API_SESSION", "from-env")
-    client = module.AsyncApiClient()
-    client.client = httpx.AsyncClient(base_url=client.base_url, headers=client.headers, transport=httpx.MockTransport(handler))
 
-    await client.get_users_by_userId(userId="a/b")
-    assert sent[-1].url.raw_path == b"/api/users/a%2Fb"
-    assert sent[-1].headers["cookie"] == "sessionid=from-env"
+    async def _run():
+        client = module.AsyncApiClient()
+        client.client = httpx.AsyncClient(base_url=client.base_url, headers=client.headers, transport=httpx.MockTransport(handler))
 
-    await client.get_search(filter_status="open", from_="2026", page_size=5, self_=1)
-    assert dict(sent[-1].url.params) == {"filter[status]": "open", "from": "2026", "page.size": "5", "self": "1"}
+        await client.get_users_by_userId(userId="a/b")
+        assert sent[-1].url.raw_path == b"/api/users/a%2Fb"
+        assert sent[-1].headers["cookie"] == "sessionid=from-env"
 
-    await client.graphql_RenameProject(variables={"id": "p_1", "name": "X"})
-    body = json.loads(sent[-1].content)
-    assert sent[-1].url.path == "/graphql"
-    assert body["operationName"] == "RenameProject"
-    assert body["variables"] == {"id": "p_1", "name": "X"}
-    await client.aclose()
+        await client.get_search(filter_status="open", from_="2026", page_size=5, self_=1)
+        assert dict(sent[-1].url.params) == {"filter[status]": "open", "from": "2026", "page.size": "5", "self": "1"}
+
+        await client.graphql_RenameProject(variables={"id": "p_1", "name": "X"})
+        body = json.loads(sent[-1].content)
+        assert sent[-1].url.path == "/graphql"
+        assert body["operationName"] == "RenameProject"
+        assert body["variables"] == {"id": "p_1", "name": "X"}
+        await client.aclose()
+
+    asyncio.run(_run())
 
 
 def test_mock_server_serves_fixtures(tmp_path):
