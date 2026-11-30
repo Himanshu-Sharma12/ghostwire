@@ -20,9 +20,11 @@ from rich.syntax import Syntax
 
 from . import __version__
 from .core.analyzer import ReverseEngineeringEngine
+from .core.listener import CdpNetworkListener
 from .core.models import AuthInfo, EndpointModel
 from .core.sanitizer import HarSanitizer
 from .generators.markdown_doc import MarkdownDocGenerator
+from .generators.mcp_server import McpServerGenerator
 from .generators.mock_server import MockServerGenerator
 from .generators.openapi import OpenApiGenerator
 from .generators.postman import PostmanCollectionGenerator
@@ -279,6 +281,11 @@ def analyze(
     md_path = md_gen.export_file(endpoints, auth, out_path)
     generated_files.append((md_path, "Human-readable Markdown API Reference"))
 
+    # 7. Model Context Protocol (MCP) AI Agent Server
+    mcp_gen = McpServerGenerator(server_name="Discovered API", embed_secrets=embed_secrets)
+    mcp_path = mcp_gen.export_file(endpoints, auth, out_path)
+    generated_files.append((mcp_path, "Model Context Protocol (MCP) AI Agent Server"))
+
     # Summary Panel
     out_table = Table(title="📦 Generated Code & Artifacts", border_style="cyan")
     out_table.add_column("File", style="bold green")
@@ -298,7 +305,8 @@ def analyze(
     console.print("[bold cyan]🚀 Next Steps:[/bold cyan]")
     console.print(f"  1. Test your Python SDK:      [bold]cd {out_path} && python -c 'from client import ApiClient; api = ApiClient()'[/bold]")
     console.print(f"  2. Run the Local Mock Server: [bold]python {mock_path}[/bold]")
-    console.print(f"  3. View OpenAPI in Swagger:   Import [bold]{json_path}[/bold] into Postman or editor.swagger.io\n")
+    console.print(f"  3. Run the MCP Agent Server:  [bold]python {mcp_path}[/bold] (tools for Claude / Cursor / Antigravity)")
+    console.print(f"  4. View OpenAPI in Swagger:   Import [bold]{json_path}[/bold] into Postman or editor.swagger.io\n")
 
 
 @app.command()
@@ -481,6 +489,62 @@ def sanitize(
 
     console.print("\n", table, "\n")
     console.print(f"✅ [bold green]Sanitized HAR written to:[/bold green] [bold cyan]{out_path}[/bold cyan]")
+
+
+@app.command()
+def listen(
+    output: str = typer.Option("./captured_traffic.har", "--output", "-o", help="Path to write the captured HAR file"),
+    port: int = typer.Option(9222, "--port", "-p", help="Chrome remote debugging port"),
+    host: str = typer.Option("127.0.0.1", "--host", help="Chrome remote debugging host"),
+    target_filter: Optional[str] = typer.Option(None, "--filter", "-f", help="Filter target page URL or tab title"),
+    duration: Optional[float] = typer.Option(None, "--duration", "-t", help="Stop capture after N seconds"),
+    max_requests: Optional[int] = typer.Option(None, "--max-requests", "-n", help="Stop capture after N requests"),
+    auto_analyze: bool = typer.Option(False, "--analyze", "-a", help="Automatically analyze and generate SDKs after capture")
+):
+    """
+    🎧 Live capture HTTP traffic directly from Chrome via CDP (no manual HAR export needed).
+    """
+    import asyncio
+    print_banner()
+
+    listener = CdpNetworkListener(host=host, port=port, target_filter=target_filter)
+    try:
+        ws_url = listener.find_target_ws_url()
+    except Exception as exc:
+        console.print(f"[bold red]Chrome Connection Error:[/bold red] {exc}")
+        raise typer.Exit(code=1)
+
+    console.print(f"🔗 [bold green]Connected to Chrome CDP:[/bold green] [dim]{ws_url}[/dim]")
+    console.print("🎧 [bold cyan]Listening for network traffic...[/bold cyan] [dim](Press Ctrl+C to stop capture)[/dim]\n")
+
+    def on_tx(tx: CapturedTransaction):
+        method_style = "bold green" if tx.method == "GET" else "bold yellow"
+        status_style = "bold green" if 200 <= tx.status_code < 400 else "bold red"
+        console.print(f"  [{method_style}]{tx.method:<6}[/{method_style}] {tx.url[:70]} [{status_style}]{tx.status_code}[/{status_style}] [dim]{tx.time_ms:.0f}ms[/dim]")
+
+    try:
+        transactions = asyncio.run(
+            listener.listen_ws(
+                ws_url=ws_url,
+                duration=duration,
+                max_requests=max_requests,
+                on_transaction=on_tx,
+            )
+        )
+    except KeyboardInterrupt:
+        console.print("\n[yellow]Capture stopped by user.[/yellow]")
+        transactions = []
+
+    if not transactions:
+        console.print("[yellow]No HTTP transactions were captured.[/yellow]")
+        return
+
+    out_file = listener.export_har(transactions, output)
+    console.print(f"\n💾 [bold green]Captured {len(transactions)} transactions written to:[/bold green] [bold cyan]{out_file}[/bold cyan]")
+
+    if auto_analyze:
+        console.print("\n⚡ [bold cyan]Proceeding to analyze captured traffic...[/bold cyan]\n")
+        analyze([str(out_file)], output_dir="./ghostwire_output", generate_all=True, target_domain=None, embed_secrets=False)
 
 
 @app.command()

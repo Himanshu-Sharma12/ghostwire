@@ -23,11 +23,12 @@ GhostWire does that part for you:
 
 ```
 DevTools "Save all as HAR"  ──►  gw analyze traffic.har  ──►  openapi.json / openapi.yaml
-                                                             client.py        (httpx)
-                                                             client.ts        (fetch, zero deps)
-                                                             mock_server.py   (FastAPI)
-                                                             postman_collection.json
-                                                             API_REFERENCE.md (Markdown)
+  or: gw listen (CDP live)                                    client.py        (httpx: sync & async)
+                                                              client.ts        (fetch, zero deps)
+                                                              mock_server.py   (FastAPI)
+                                                              postman_collection.json
+                                                              API_REFERENCE.md (Markdown)
+                                                              mcp_server.py    (Model Context Protocol)
 ```
 
 Everything runs locally. No LLM, no API key, no traffic leaves your machine (except `gw call`, which replays a request on purpose).
@@ -83,7 +84,15 @@ This installs two equivalent commands: `ghostwire` and the short alias `gw`.
 
 ## Quickstart
 
-**1. Record traffic.** In Chrome, Firefox or Safari open DevTools → **Network**, use the app, then right-click the request list → **Save all as HAR with content**.
+**1. Record traffic.** Either export a HAR file from DevTools (Network → "Save all as HAR with content") or capture live traffic directly from Chrome without exporting:
+
+```bash
+# Launch Chrome with remote debugging:
+#   macOS: /Applications/Google\ Chrome.app/Contents/MacOS/Google\ Chrome --remote-debugging-port=9222
+#   Linux: google-chrome --remote-debugging-port=9222
+gw listen                                         # live capture network traffic via CDP
+gw listen --analyze                               # live capture and automatically synthesize SDKs
+```
 
 **2. See what's in it.**
 
@@ -99,17 +108,22 @@ gw inspect login.har browse.har checkout.har      # merge several captures
 gw analyze traffic.har -o ./my_api
 ```
 
-**4. Use the generated SDK.**
+**4. Use the generated SDK (Sync & Async).**
 
 ```python
 # Credentials come from the auth_token argument or an environment variable (e.g. API_TOKEN)
-from client import ApiClient
+from client import ApiClient, AsyncApiClient
 
+# Synchronous client
 with ApiClient(auth_token="...") as api:
     me = api.get_users_me()
     user = api.get_users_by_userId(userId=42)
     hits = api.get_search(filter_status="open", page_size=20)   # sent as filter[status], page.size
     api.graphql_RenameProject(variables={"id": "p_9", "name": "New name"})
+
+# Asynchronous client
+async with AsyncApiClient(auth_token="...") as api:
+    me = await api.get_users_me()
 ```
 
 ```ts
@@ -119,14 +133,38 @@ const api = new ApiClient({ authToken: process.env.API_TOKEN });
 const user = await api.getUsersByUserId(42);
 ```
 
-**5. Run a mock of the API offline.**
+**5. Turn your API into an AI Agent tool (MCP Server).**
+
+GhostWire generates a production-ready FastMCP server exposing discovered endpoints as tools for AI agents:
+
+```bash
+python ./my_api/mcp_server.py
+```
+
+Add it to your Claude Desktop, Antigravity, or Cursor `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "my-api": {
+      "command": "python",
+      "args": ["/absolute/path/to/my_api/mcp_server.py"],
+      "env": {
+        "API_TOKEN": "your-token-here"
+      }
+    }
+  }
+}
+```
+
+**6. Run a mock of the API offline.**
 
 ```bash
 gw mock traffic.har --port 8000          # or: python my_api/mock_server.py --port 8000
 open http://localhost:8000/docs
 ```
 
-**6. Replay a single request.**
+**7. Replay a single request.**
 
 ```bash
 gw curl traffic.har get_users_me      # print a copy-pasteable curl command
@@ -135,7 +173,7 @@ gw call traffic.har get_users_me      # send it and pretty-print the response
 
 `gw call` asks for confirmation before sending anything other than a GET; pass `--yes` to skip.
 
-**7. Sanitize a capture before sharing.**
+**8. Sanitize a capture before sharing.**
 
 ```bash
 gw sanitize traffic.har -o clean.har      # scrub tokens, cookies, auth headers, and passwords
@@ -171,27 +209,31 @@ Only analyze traffic from accounts and systems you are authorized to test.
 
 ```mermaid
 graph LR
-    A[".har files"] --> B["Parser"]
+    A[".har files / CDP live"] --> B["Parser / Listener"]
     B --> C["Noise filter"]
     C --> D["Path clusterer<br/>+ GraphQL splitter"]
     D --> E["Schema inference<br/>+ auth detection<br/>+ redaction"]
     E --> F["OpenAPI 3.1"]
-    E --> G["Python SDK"]
+    E --> G["Python SDK (sync/async)"]
     E --> H["TypeScript SDK"]
     E --> I["FastAPI mock"]
     E --> J["Postman v2.1"]
+    E --> K["Markdown API Docs"]
+    E --> L["MCP AI Agent Server"]
 ```
 
 | Module | Responsibility |
 | :--- | :--- |
 | [`core/parser.py`](ghostwire/core/parser.py) | HAR → `CapturedTransaction` (JSON, form and base64 bodies) |
+| [`core/listener.py`](ghostwire/core/listener.py) | Chrome DevTools Protocol (CDP) live traffic listener |
+| [`core/sanitizer.py`](ghostwire/core/sanitizer.py) | HAR scrubbing for credentials, tokens, cookies and noise |
 | [`core/filter.py`](ghostwire/core/filter.py) | Tracker, asset and preflight filtering |
 | [`core/cluster.py`](ghostwire/core/cluster.py) | Path parameterization and GraphQL operation detection |
 | [`core/schema.py`](ghostwire/core/schema.py) | JSON Schema inference and merging |
 | [`core/auth.py`](ghostwire/core/auth.py) | Credential detection and masking |
 | [`core/redact.py`](ghostwire/core/redact.py) | Secret redaction in payloads |
 | [`core/analyzer.py`](ghostwire/core/analyzer.py) | Orchestrates the pipeline into `EndpointModel`s |
-| [`generators/`](ghostwire/generators) | One module per output format |
+| [`generators/`](ghostwire/generators) | Synthesizers for OpenAPI, Python (sync/async), TypeScript, Mock, Postman, Markdown, and FastMCP |
 
 Every generated artifact is checked in CI: the Python SDK is imported and exercised, the TypeScript SDK passes `tsc --strict`, the OpenAPI document passes `openapi-spec-validator`, and the mock server is driven through FastAPI's test client. A separate job records real traffic from [dummyjson.com](https://dummyjson.com), generates an SDK from it and calls the live API.
 
@@ -201,7 +243,10 @@ GhostWire only knows what was in the capture. Endpoints you never triggered, fie
 
 ## Roadmap
 
-- [ ] `gw listen`: capture live from Chrome via the DevTools Protocol, no HAR export needed
+- [x] `gw listen`: capture live from Chrome via the DevTools Protocol, no HAR export needed
+- [x] `mcp_server.py`: Model Context Protocol AI Agent Server generation
+- [x] `AsyncApiClient`: full asynchronous Python client support with httpx
+- [x] `gw sanitize`: scrub secrets, bearer tokens and cookies from HAR captures
 - [ ] Per-host SDKs for captures that span several APIs
 - [ ] Typed request/response models in the SDKs (TypedDict / TS interfaces) from the inferred schemas
 - [ ] WebSocket and GraphQL subscription capture

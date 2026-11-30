@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0
+
+### Added
+- **`gw listen`**: Live browser network capture directly from Chrome via the Chrome DevTools Protocol (CDP). No manual DevTools HAR export required. Supports `--analyze` to capture and generate SDKs in a single step.
+- **Model Context Protocol (MCP) Server Generator**: Added `McpServerGenerator` producing `mcp_server.py` (FastMCP) so any captured API can instantly be connected to AI agents (Claude Desktop, Antigravity, Cursor) as executable tools.
+- **Asynchronous Python SDK**: `client.py` now includes both `ApiClient` (sync) and `AsyncApiClient` (`httpx.AsyncClient`), supporting modern asyncio and FastAPI workflows.
+- **`gw sanitize`**: Scrub sensitive data (Authorization headers, cookies, passwords, API tokens) from `.har` files prior to sharing, with optional `--drop-noise` flag to prune tracking telemetry.
+- **Markdown API Reference**: Generates `API_REFERENCE.md` with structured endpoint tables, parameter locations, and reproducible `curl` snippets.
+- **VHS Tape**: Included `demo.tape` for generating terminal demo GIFs with Charm's VHS.
+
+### Changed
+- Added `websockets>=11.0` dependency to support CDP live streaming.
+- `gw analyze` pipeline now synthesizes both Markdown API docs and MCP AI agent servers by default.
+
 ## 0.2.0
 
 ### Security

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ghostwire-cli"
-version = "0.2.0"
+version = "0.3.0"
 description = "Turn browser traffic (HAR) into OpenAPI specs, typed Python & TypeScript SDKs, mock servers and Postman collections"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -47,7 +47,8 @@ dependencies = [
     "pyyaml>=6.0",
     "httpx>=0.25.0",
     "fastapi>=0.100.0",
-    "uvicorn>=0.22.0"
+    "uvicorn>=0.22.0",
+    "websockets>=11.0"
 ]
 
 [project.optional-dependencies]

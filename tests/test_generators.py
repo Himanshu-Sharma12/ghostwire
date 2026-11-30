@@ -10,6 +10,7 @@ import pytest
 
 from ghostwire.core.analyzer import ReverseEngineeringEngine
 from ghostwire.generators.markdown_doc import MarkdownDocGenerator
+from ghostwire.generators.mcp_server import McpServerGenerator
 from ghostwire.generators.mock_server import MockServerGenerator
 from ghostwire.generators.openapi import OpenApiGenerator
 from ghostwire.generators.postman import PostmanCollectionGenerator
@@ -107,6 +108,38 @@ def test_python_sdk_sends_requests(tmp_path, monkeypatch):
     assert sent[-1].url.path == "/graphql"
     assert body["operationName"] == "RenameProject"
     assert body["variables"] == {"id": "p_1", "name": "X"}
+
+
+@pytest.mark.asyncio
+async def test_async_python_sdk_sends_requests(tmp_path, monkeypatch):
+    import httpx
+
+    endpoints, auth, _ = ReverseEngineeringEngine().analyze_har(str(CAPTURES[2]))
+    module = load_module(PythonSdkGenerator().export_file(endpoints, auth, tmp_path), f"gw_async_{tmp_path.name}")
+
+    sent = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(200, json={"ok": True})
+
+    monkeypatch.setenv("API_SESSION", "from-env")
+    client = module.AsyncApiClient()
+    client.client = httpx.AsyncClient(base_url=client.base_url, headers=client.headers, transport=httpx.MockTransport(handler))
+
+    await client.get_users_by_userId(userId="a/b")
+    assert sent[-1].url.raw_path == b"/api/users/a%2Fb"
+    assert sent[-1].headers["cookie"] == "sessionid=from-env"
+
+    await client.get_search(filter_status="open", from_="2026", page_size=5, self_=1)
+    assert dict(sent[-1].url.params) == {"filter[status]": "open", "from": "2026", "page.size": "5", "self": "1"}
+
+    await client.graphql_RenameProject(variables={"id": "p_1", "name": "X"})
+    body = json.loads(sent[-1].content)
+    assert sent[-1].url.path == "/graphql"
+    assert body["operationName"] == "RenameProject"
+    assert body["variables"] == {"id": "p_1", "name": "X"}
+    await client.aclose()
 
 
 def test_mock_server_serves_fixtures(tmp_path):
@@ -360,4 +393,40 @@ def test_markdown_doc_export_file(tmp_path):
     assert "# API Reference" in content
     assert len(endpoints) > 0
     assert "curl -X" in content
+
+
+def test_mcp_server_generator(tmp_path):
+    har = ROOT / "examples" / "sample_traffic.har"
+    endpoints, auth, _ = ReverseEngineeringEngine().analyze_har(str(har))
+    gen = McpServerGenerator(server_name="Test MCP API")
+    code = gen.generate_code(endpoints, auth)
+
+    assert "Model Context Protocol (MCP) server for Test MCP API" in code
+    assert "FastMCP" in code
+    assert "@tool_decorator" in code
+    assert "def _get_client():" in code
+
+    # Verify python syntax compiles cleanly
+    compiled = compile(code, "<string>", "exec")
+    assert compiled is not None
+
+
+def test_mcp_server_export_file(tmp_path):
+    endpoints, auth, _ = ReverseEngineeringEngine().analyze_har(str(CAPTURES[2]))
+    # First export Python SDK client.py so mcp_server can import it
+    PythonSdkGenerator().export_file(endpoints, auth, tmp_path)
+    mcp_file = McpServerGenerator(server_name="Edge API").export_file(endpoints, auth, tmp_path)
+
+    assert mcp_file.exists()
+    assert mcp_file.name == "mcp_server.py"
+    content = mcp_file.read_text(encoding="utf-8")
+    assert "get_users_by_userId" in content
+    assert "graphql_RenameProject" in content
+
+    # Test loading the module
+    module = load_module(mcp_file, f"gw_mcp_{tmp_path.name}")
+    assert hasattr(module, "get_users_by_userId")
+    assert hasattr(module, "graphql_RenameProject")
+    assert callable(module.get_users_by_userId)
+
 

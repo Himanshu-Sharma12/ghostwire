@@ -1,6 +1,7 @@
 """Code and specification generators for GhostWire."""
 
 from .markdown_doc import MarkdownDocGenerator
+from .mcp_server import McpServerGenerator
 from .mock_server import MockServerGenerator
 from .openapi import OpenApiGenerator
 from .postman import PostmanCollectionGenerator
@@ -13,5 +14,6 @@ __all__ = [
     "TypeScriptSdkGenerator",
     "MockServerGenerator",
     "PostmanCollectionGenerator",
-    "MarkdownDocGenerator"
+    "MarkdownDocGenerator",
+    "McpServerGenerator",
 ]

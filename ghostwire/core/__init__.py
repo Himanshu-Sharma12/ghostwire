@@ -4,6 +4,7 @@ from .analyzer import ReverseEngineeringEngine
 from .auth import AuthDetector
 from .cluster import PathClusterer
 from .filter import NoiseFilter
+from .listener import CdpNetworkListener, transactions_to_har_dict
 from .models import AuthInfo, CapturedTransaction, EndpointModel, ParameterModel
 from .parser import HarParser
 from .sanitizer import HarSanitizer
@@ -20,5 +21,7 @@ __all__ = [
     "ParameterModel",
     "HarParser",
     "HarSanitizer",
-    "SchemaEngine"
+    "SchemaEngine",
+    "CdpNetworkListener",
+    "transactions_to_har_dict",
 ]
